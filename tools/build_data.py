@@ -61,7 +61,7 @@ def query_of(addr):
 def kakao(query, key):
     url = "https://dapi.kakao.com/v2/local/search/address.json?query=" + urllib.parse.quote(query)
     req = urllib.request.Request(url, headers={"Authorization": "KakaoAK " + key})
-    with urllib.request.urlopen(req, timeout=10) as res:
+    with urllib.request.urlopen(req, timeout=20) as res:
         docs = json.load(res).get("documents", [])
     if docs:
         return [round(float(docs[0]["y"]), 6), round(float(docs[0]["x"]), 6)]
@@ -79,16 +79,30 @@ def main():
     if key:
         todo = [r for r in rows if query_of(r["addr"]) not in cache]
         print(f"카카오로 새로 찾을 주소 {len(todo)}곳")
+        fails = 0
         for n, r in enumerate(todo, 1):
             q = query_of(r["addr"])
-            try:
-                cache[q] = kakao(q, key)
-            except urllib.error.HTTPError as e:  # 권한 없음, 한도 초과 등
-                body = e.read().decode("utf-8", "replace")[:300]
-                print("중단:", e.code, body)
+            got = False
+            for attempt in range(3):
+                try:
+                    cache[q] = kakao(q, key)
+                    got = True
+                    break
+                except urllib.error.HTTPError as e:  # 권한 없음, 한도 초과 등은 바로 멈춤
+                    body = e.read().decode("utf-8", "replace")[:300]
+                    if e.code in (401, 403, 429):
+                        print("중단:", e.code, body)
+                        fails = 999
+                        break
+                    time.sleep(2)
+                except Exception as e:  # 시간 초과 등은 다시 시도
+                    print(f"  재시도({attempt + 1}):", e)
+                    time.sleep(3)
+            if fails >= 999:
                 break
-            except Exception as e:
-                print("중단:", e)
+            fails = 0 if got else fails + 1
+            if fails >= 30:
+                print("중단: 30곳 연속 실패")
                 break
             if n % 200 == 0:
                 json.dump(cache, open(CACHE, "w", encoding="utf-8"), ensure_ascii=False)
