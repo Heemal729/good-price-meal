@@ -31,6 +31,10 @@ jobs:
           key: geocache-${{ github.run_id }}
           restore-keys: geocache-
 
+      - name: 카카오 서버 연결 확인
+        run: |
+          curl -s -o /dev/null -m 15 -w "카카오 응답 코드 %{http_code}, 걸린 시간 %{time_total}초\n" "https://dapi.kakao.com/v2/local/search/address.json?query=test" || echo "카카오 연결 실패"
+
       - name: 착한가격업소 CSV로 data.js 만들기
         env:
           KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
@@ -39,7 +43,7 @@ jobs:
         run: |
           CSV=$(ls data/*.csv | sort | tail -n 1)
           echo "사용할 파일: $CSV"
-          python tools/build_data.py "$CSV"
+          python -u tools/build_data.py "$CSV"
 
       - uses: actions/upload-pages-artifact@v3
         with:

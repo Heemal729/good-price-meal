@@ -104,6 +104,8 @@ def main():
             if fails >= 30:
                 print("중단: 30곳 연속 실패")
                 break
+            if n <= 3:
+                print(f"  확인 {n}: {'찾음' if cache.get(q) else '못 찾음'}")
             if n % 200 == 0:
                 json.dump(cache, open(CACHE, "w", encoding="utf-8"), ensure_ascii=False)
                 print(f"  {n}/{len(todo)}")
