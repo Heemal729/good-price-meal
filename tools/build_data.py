@@ -9,7 +9,7 @@
 - 카카오 주소 검색 결과는 geocache.json에 쌓여서, 다음 분기 파일을 돌릴 때는 새 주소만 조회합니다.
 - 키는 이 파일이나 결과물에 저장되지 않습니다.
 """
-import csv, json, os, re, sys, time, urllib.parse, urllib.request
+import csv, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get("GP_OUT") or os.path.join(HERE, "..", "site", "data.js")
@@ -83,7 +83,11 @@ def main():
             q = query_of(r["addr"])
             try:
                 cache[q] = kakao(q, key)
-            except Exception as e:  # 한도 초과 등
+            except urllib.error.HTTPError as e:  # 권한 없음, 한도 초과 등
+                body = e.read().decode("utf-8", "replace")[:300]
+                print("중단:", e.code, body)
+                break
+            except Exception as e:
                 print("중단:", e)
                 break
             if n % 200 == 0:
