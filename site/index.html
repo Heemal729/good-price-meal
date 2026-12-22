@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>착한 한 끼 · 근처 가성비 식당</title>
+<meta name="description" content="행정안전부 착한가격업소 공공데이터로 찾는 우리 동네 가성비 식당. 8천원 이하 한 끼를 지역·메뉴·가격으로 찾아보세요.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f7b5f">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#131512);--panel:light-dark(#f3f6f1,#1c1f1b);--ink:light-dark(#17201a,#e9ede7);--sub:light-dark(#5a655c,#a2aba3);--line:light-dark(#dce3da,#31372f);--acc:light-dark(#0f7b5f,#4cc39c);--accsoft:light-dark(#e1f2ea,#1a3028);--hot:light-dark(#d9480f,#ff8a4c)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all}
+header{background:var(--acc);color:#fff;padding:14px 16px}
+header h1{margin:0;font-size:24px;line-height:1.2}
+header p{margin:2px 0 0;font-size:14px;opacity:.92}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+select,input,button{font:inherit;font-size:15px;min-height:42px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px}
+input{flex:1 1 160px}
+button{cursor:pointer;font-weight:600}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
+#msg{padding:8px 16px;font-size:14px;color:var(--sub);border-bottom:1px solid var(--line)}
+main{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);height:calc(100vh - 170px);min-height:480px}
+#list{overflow-y:auto;border-right:1px solid var(--line)}
+#map{height:100%}
+.item{padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+.item:hover,.item.on{background:var(--accsoft)}
+.item b{font-size:16px}
+.meta{font-size:13px;color:var(--sub)}
+.menu{font-size:14px;margin-top:3px}
+.price{color:var(--hot);font-weight:700}
+.dist{float:right;font-size:13px;color:var(--acc);font-weight:700}
+.more{display:block;width:calc(100% - 32px);margin:12px 16px}
+.empty{padding:24px 16px;color:var(--sub)}
+#nomap{display:none;height:100%;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--sub);background:var(--panel)}
+footer{font-size:12px;color:var(--sub);padding:8px 16px;border-top:1px solid var(--line)}
+@media(max-width:760px){main{grid-template-columns:1fr;height:auto}#mapbox{order:-1;height:42vh}#list{border-right:0}}
+</style>
+</head>
+<body>
+<header>
+<h1>착한 한 끼</h1>
+<p>공공데이터로 찾는 우리 동네 가성비 식당</p>
+</header>
+<div class="bar">
+<select id="sido" aria-label="시도"><option value="">시도 전체</option></select>
+<select id="sgg" aria-label="시군구"><option value="">시군구 전체</option></select>
+<select id="dong" aria-label="동"><option value="">동 전체</option></select>
+<select id="cat" aria-label="음식 종류"><option value="">음식 전체</option></select>
+<select id="max" aria-label="최대 가격">
+<option value="0">가격 전체</option><option value="5000">5천원 이하</option><option value="8000" selected>8천원 이하</option><option value="10000">1만원 이하</option>
+</select>
+<input type="search" id="q" placeholder="메뉴·식당 이름 (예: 칼국수)" aria-label="검색">
+<button id="me" class="pri">내 주변</button>
+</div>
+<div id="msg"></div>
+<main>
+<div id="list"></div>
+<div id="mapbox"><div id="map"></div><div id="nomap">지도 준비 중이에요.<br>식당 위치를 넣는 작업이 끝나면 여기에 지도가 나와요. 그 전에는 지역·동으로 골라 주세요.</div></div>
+</main>
+<footer id="foot"></footer>
+
+<script src="data.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const won=n=>n.toLocaleString('ko-KR')+'원';
+const G=window.GP_DATA||{rows:[],updated:''};
+const rows=G.rows.map((r,id)=>{
+  const menus=r[6]?r[6].split('|').map(s=>{const i=s.lastIndexOf(':');return [s.slice(0,i),+s.slice(i+1)]}):[];
+  return {id,sido:r[0],sgg:r[1],dong:r[2],cat:r[3].split('_')[0],name:r[4],addr:r[5],menus,low:menus.length?Math.min(...menus.map(m=>m[1])):Infinity,lat:r[7],lng:r[8]};
+});
+const hasGeo=rows.some(r=>r.lat);
+$('foot').textContent=`자료: 행정안전부 착한가격업소 등록현황${G.updated?' ('+G.updated+' 기준)':''} 중 외식업 ${rows.length.toLocaleString()}곳. 가격은 등록 당시 기준이라 지금과 다를 수 있어요.`;
+
+let me=null,sel=null,shown=50,map=null,layer=null,meMark=null;
+if(hasGeo&&window.L){
+  map=L.map('map').setView([36.4,127.8],7);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+}else{$('map').style.display='none';$('nomap').style.display='flex'}
+
+// 선택 기억 (이 브라우저에만)
+let saved={};try{saved=JSON.parse(localStorage.getItem('gp-sel')||'{}')}catch(e){}
+const remember=()=>{try{localStorage.setItem('gp-sel',JSON.stringify({sido:$('sido').value,sgg:$('sgg').value,dong:$('dong').value}))}catch(e){}};
+
+function opts(el,vals,all,want){el.innerHTML=`<option value="">${all}</option>`+[...new Set(vals)].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ko')).map(v=>`<option>${esc(v)}</option>`).join('');if(want&&[...el.options].some(o=>o.value===want))el.value=want}
+function fillSgg(w){const s=$('sido').value;opts($('sgg'),rows.filter(r=>!s||r.sido===s).map(r=>r.sgg),'시군구 전체',w)}
+function fillDong(w){const s=$('sido').value,g=$('sgg').value;opts($('dong'),g?rows.filter(r=>r.sido===s&&r.sgg===g).map(r=>r.dong):[],'동 전체',w)}
+opts($('sido'),rows.map(r=>r.sido),'시도 전체',saved.sido);fillSgg(saved.sgg);fillDong(saved.dong);
+opts($('cat'),rows.map(r=>r.cat),'음식 전체');
+
+function km(a,b){const R=6371,d=x=>x*Math.PI/180,dl=d(b.lat-a.lat),dn=d(b.lng-a.lng);const h=Math.sin(dl/2)**2+Math.cos(d(a.lat))*Math.cos(d(b.lat))*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+function filtered(){
+  const s=$('sido').value,g=$('sgg').value,dg=$('dong').value,c=$('cat').value,mx=+$('max').value,q=$('q').value.trim();
+  let r=rows.filter(x=>(!s||x.sido===s)&&(!g||x.sgg===g)&&(!dg||x.dong===dg)&&(!c||x.cat===c)&&(!mx||x.low<=mx)&&(!q||x.name.includes(q)||x.menus.some(m=>m[0].includes(q))));
+  if(me){r.forEach(x=>x.d=x.lat?km(me,x):null);r=r.filter(x=>x.d!=null).sort((a,b)=>a.d-b.d)}
+  else r.sort((a,b)=>a.low-b.low);
+  return r;
+}
+function render(fit){
+  const r=filtered(),list=r.slice(0,shown);
+  $('msg').textContent=me?`내 위치에서 가까운 순 ${r.length.toLocaleString()}곳`:`${r.length.toLocaleString()}곳 · 싼 메뉴 순`;
+  $('list').innerHTML=list.length?list.map(x=>`<div class="item${x.id===sel?' on':''}" data-id="${x.id}">
+    ${x.d!=null&&me?`<span class="dist">${x.d<1?Math.round(x.d*1000)+'m':x.d.toFixed(1)+'km'}</span>`:''}
+    <b>${esc(x.name)}</b><div class="meta">${esc(x.cat)} · ${esc(x.addr)}</div>
+    <div class="menu">${x.menus.map(m=>`${esc(m[0])} <span class="price">${won(m[1])}</span>`).join(' · ')||'메뉴 정보 없음'}</div></div>`).join('')
+    +(r.length>shown?`<button class="more" id="morebtn">${(r.length-shown).toLocaleString()}곳 더 보기</button>`:'')
+    :'<div class="empty">조건에 맞는 식당이 없어요. 가격이나 음식 종류를 넓혀 보세요.</div>';
+  if(map){
+    layer.clearLayers();const pts=[];
+    r.slice(0,500).filter(x=>x.lat).forEach(x=>{
+      L.circleMarker([x.lat,x.lng],{radius:x.id===sel?10:6,color:'#fff',weight:2,fillColor:x.id===sel?'#d9480f':'#0f7b5f',fillOpacity:.95})
+        .bindPopup(`<b>${esc(x.name)}</b><br>${x.menus.map(m=>esc(m[0])+' '+won(m[1])).join('<br>')}`)
+        .on('click',()=>{sel=x.id;render()}).addTo(layer);pts.push([x.lat,x.lng]);
+    });
+    if(fit&&pts.length&&!me)map.fitBounds(pts,{padding:[30,30],maxZoom:15});
+  }
+}
+$('list').addEventListener('click',e=>{
+  if(e.target.id==='morebtn'){shown+=50;render();return}
+  const it=e.target.closest('.item');if(!it)return;sel=+it.dataset.id;const x=rows[sel];render();
+  if(map&&x.lat)map.setView([x.lat,x.lng],17);
+});
+const reset=fit=>{sel=null;shown=50;remember();render(fit)};
+$('sido').addEventListener('change',()=>{fillSgg();fillDong();reset(true)});
+$('sgg').addEventListener('change',()=>{fillDong();reset(true)});
+['dong','cat','max'].forEach(id=>$(id).addEventListener('change',()=>reset(true)));
+$('q').addEventListener('input',()=>reset(false));
+
+$('me').addEventListener('click',()=>{
+  if(!hasGeo){$('msg').textContent='식당 위치(좌표)를 넣은 뒤에 쓸 수 있어요. 지금은 시군구·동으로 골라 주세요.';return}
+  if(!navigator.geolocation){$('msg').textContent='이 브라우저에서는 위치를 쓸 수 없어요.';return}
+  $('msg').textContent='내 위치를 확인하는 중이에요…';
+  navigator.geolocation.getCurrentPosition(p=>{
+    me={lat:p.coords.latitude,lng:p.coords.longitude};
+    ['sido','sgg','dong'].forEach(id=>$(id).value='');fillSgg();fillDong();
+    if(meMark)meMark.remove();
+    meMark=L.circleMarker([me.lat,me.lng],{radius:9,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map).bindTooltip('내 위치');
+    map.setView([me.lat,me.lng],15);shown=50;render();
+  },()=>{$('msg').textContent='위치 권한이 거절됐어요. 주소창 옆 위치 권한을 허용해 주세요.'},{enableHighAccuracy:true,timeout:10000});
+});
+
+render(true);
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>

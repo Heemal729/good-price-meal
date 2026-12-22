@@ -1,0 +1,15 @@
+{
+  "name": "착한 한 끼",
+  "short_name": "착한 한 끼",
+  "description": "공공데이터로 찾는 우리 동네 가성비 식당",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f7b5f",
+  "lang": "ko",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}

@@ -1,0 +1,56 @@
+name: 사이트 만들기와 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 카카오로 찾은 좌표를 다음 실행 때 다시 쓰도록 보관합니다.
+      - uses: actions/cache@v4
+        with:
+          path: geocache.json
+          key: geocache-${{ github.run_id }}
+          restore-keys: geocache-
+
+      - name: 착한가격업소 CSV로 data.js 만들기
+        env:
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          GP_CACHE: ${{ github.workspace }}/geocache.json
+          GP_OUT: ${{ github.workspace }}/site/data.js
+        run: |
+          CSV=$(ls data/*.csv | sort | tail -n 1)
+          echo "사용할 파일: $CSV"
+          python tools/build_data.py "$CSV"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
