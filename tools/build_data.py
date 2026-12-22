@@ -79,37 +79,38 @@ def main():
     if key:
         todo = [r for r in rows if query_of(r["addr"]) not in cache]
         print(f"카카오로 새로 찾을 주소 {len(todo)}곳")
-        fails = 0
-        for n, r in enumerate(todo, 1):
-            q = query_of(r["addr"])
-            got = False
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        stop = threading.Event()
+        lock = threading.Lock()
+        done = [0]
+
+        def one(q):
+            if stop.is_set():
+                return
             for attempt in range(3):
                 try:
-                    cache[q] = kakao(q, key)
-                    got = True
+                    g = kakao(q, key)
+                    with lock:
+                        cache[q] = g
                     break
-                except urllib.error.HTTPError as e:  # 권한 없음, 한도 초과 등은 바로 멈춤
-                    body = e.read().decode("utf-8", "replace")[:300]
+                except urllib.error.HTTPError as e:  # 권한 없음, 한도 초과 등은 멈춤
                     if e.code in (401, 403, 429):
-                        print("중단:", e.code, body)
-                        fails = 999
-                        break
+                        print("중단:", e.code, e.read().decode("utf-8", "replace")[:300])
+                        stop.set()
+                        return
                     time.sleep(2)
                 except Exception as e:  # 시간 초과 등은 다시 시도
-                    print(f"  재시도({attempt + 1}):", e)
                     time.sleep(3)
-            if fails >= 999:
-                break
-            fails = 0 if got else fails + 1
-            if fails >= 30:
-                print("중단: 30곳 연속 실패")
-                break
-            if n <= 3:
-                print(f"  확인 {n}: {'찾음' if cache.get(q) else '못 찾음'}")
-            if n % 200 == 0:
-                json.dump(cache, open(CACHE, "w", encoding="utf-8"), ensure_ascii=False)
-                print(f"  {n}/{len(todo)}")
-            time.sleep(0.05)
+            with lock:
+                done[0] += 1
+                if done[0] % 500 == 0:
+                    json.dump(cache, open(CACHE, "w", encoding="utf-8"), ensure_ascii=False)
+                    print(f"  {done[0]}/{len(qs)}")
+
+        qs = sorted({query_of(r["addr"]) for r in todo})
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            list(ex.map(one, qs))
         json.dump(cache, open(CACHE, "w", encoding="utf-8"), ensure_ascii=False)
     found = 0
     data = []
